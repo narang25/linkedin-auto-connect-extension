@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkedIn Auto Connect</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>🔗 LinkedIn Auto Connect</h1>
+    <p class="subtitle">Send connection requests automatically</p>
+
+    <div class="section">
+      <label for="action-type">Action Type</label>
+      <select id="action-type">
+        <option value="connect">Connect</option>
+        <option value="follow">Follow</option>
+      </select>
+    </div>
+
+    <div class="section">
+      <label for="limit">Request Limit</label>
+      <div class="limit-control">
+        <input type="range" id="limit-slider" min="1" max="100" value="30" />
+        <input type="number" id="limit" min="1" max="100" value="30" />
+      </div>
+    </div>
+
+    <div class="section">
+      <label for="delay">Delay between requests (seconds)</label>
+      <div class="limit-control">
+        <input type="range" id="delay-slider" min="1" max="10" value="2" />
+        <input type="number" id="delay" min="1" max="10" value="2" />
+      </div>
+    </div>
+
+    <div class="section checkbox-section">
+      <input type="checkbox" id="add-note" />
+      <label for="add-note">Add a note with connection request</label>
+    </div>
+
+    <div class="section note-section" id="note-section" style="display: none;">
+      <label for="note-text">Connection Note (max 300 chars)</label>
+      <textarea id="note-text" maxlength="300" rows="3" placeholder="Hi, I'd like to connect with you!"></textarea>
+      <span class="char-count"><span id="char-count">0</span>/300</span>
+    </div>
+
+    <div class="button-group">
+      <button id="start-btn" class="btn btn-primary">▶ Start</button>
+      <button id="stop-btn" class="btn btn-danger" disabled>⏹ Stop</button>
+    </div>
+
+    <div class="status-panel" id="status-panel">
+      <div class="progress-bar-container">
+        <div class="progress-bar" id="progress-bar"></div>
+      </div>
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">Sent</span>
+          <span class="stat-value" id="sent-count">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Skipped</span>
+          <span class="stat-value" id="skipped-count">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Failed</span>
+          <span class="stat-value" id="failed-count">0</span>
+        </div>
+      </div>
+      <p class="status-text" id="status-text">Ready</p>
+    </div>
+
+    <div class="footer">
+      <p>⚠️ Use responsibly. LinkedIn may limit your account.</p>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="20" fill="#0A66C2"/>
+  <text x="50%" y="45%" dominant-baseline="middle" text-anchor="middle" fill="white" font-family="Arial" font-size="52" font-weight="bold">in</text>
+  <text x="50%" y="78%" dominant-baseline="middle" text-anchor="middle" fill="white" font-family="Arial" font-size="18" font-weight="bold">AUTO CONNECT</text>
+</svg>
