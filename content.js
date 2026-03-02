@@ -672,106 +672,33 @@
           const isInviteLink = el.tagName === 'A' && href.includes('search-custom-invite');
           console.log(`${LOG} Clicking: <${el.tagName.toLowerCase()}> "${curText}" href="${href}" isInviteLink=${isInviteLink}`);
 
-          // ── THE KEY: just click normally, let LinkedIn handle it ──
-          realClick(el);
-
+          // ── For invite <a> links: navigate directly to the href URL.
+          // ── For buttons: use realClick and handle the modal.
           if (actionType === 'connect') {
             if (isInviteLink) {
-              // For <a> invite links, LinkedIn sends the request directly
-              // WITHOUT showing a modal. The click itself IS the invite.
-              // We just need to verify it worked.
-              console.log(`${LOG} Invite link clicked — waiting for LinkedIn to process...`);
-              await sleep(2000);
+              // LinkedIn's /preload/search-custom-invite/ page shows a "Send without a note"
+              // button. Navigate there directly, click it, then come back.
+              const searchPageUrl = window.location.href;
+              const fullHref = href.startsWith('http') ? href : 'https://www.linkedin.com' + href;
+              console.log(`${LOG} Navigating to invite page: ${fullHref}`);
 
-              // Check multiple signals that the invite was sent:
-              let success = false;
+              // Save progress before navigating away
+              chrome.storage.local.set({
+                _lacProgress: {
+                  sent, skipped, failed, limit: totalLimit, delay,
+                  actionType, addNote, noteText,
+                  returnUrl: searchPageUrl,
+                  timestamp: Date.now(),
+                },
+              });
 
-              // Signal 1: Element removed from DOM
-              if (!document.body.contains(el)) {
-                console.log(`${LOG} ✅ Element removed from DOM — invite sent!`);
-                success = true;
-              }
+              window.location.href = fullHref;
+              // Script will resume on the invite page via auto-resume logic
+              return; // stop this loop, page is navigating
 
-              // Signal 2: Text changed to Pending
-              if (!success) {
-                const newText = (el.innerText || el.textContent || '').trim().toLowerCase();
-                if (newText === 'pending' || newText.includes('pending') || newText === '') {
-                  console.log(`${LOG} ✅ Text changed to "${newText}" — invite sent!`);
-                  success = true;
-                }
-              }
-
-              // Signal 3: Element is now hidden
-              if (!success && el.offsetParent === null) {
-                console.log(`${LOG} ✅ Element now hidden — invite sent!`);
-                success = true;
-              }
-
-              // Signal 4: The nearby card now shows "Pending" somewhere
-              if (!success) {
-                const card = el.closest('li') || el.closest('[data-view-name]') || el.parentElement?.parentElement?.parentElement;
-                if (card) {
-                  const cardText = (card.innerText || '').toLowerCase();
-                  if (cardText.includes('pending')) {
-                    console.log(`${LOG} ✅ Card shows "Pending" — invite sent!`);
-                    success = true;
-                  }
-                }
-              }
-
-              // Signal 5: A modal appeared after all (handle it)
-              if (!success) {
-                const modal = findModal();
-                if (modal) {
-                  console.log(`${LOG} Modal appeared after invite link click`);
-                  const modalResult = await handleConnectModal(addNote, noteText);
-                  if (shouldStop) break;
-                  if (modalResult === true) success = true;
-                }
-              }
-
-              // Signal 6: URL changed to custom-invite page
-              if (!success && (window.location.href.includes('search-custom-invite') ||
-                  window.location.href.includes('custom-invite'))) {
-                console.log(`${LOG} Navigated to custom invite page – handling...`);
-                await sleep(1500);
-                const inviteResult = await handleInvitePage();
-                if (inviteResult) {
-                  success = true;
-                }
-                window.history.back();
-                await sleep(3000);
-              }
-
-              // If none of the above, LinkedIn likely processed it silently
-              // (which is what happens in 2025/2026 — the request IS sent on click)
-              if (!success) {
-                // Re-scan to see if this person's Connect button is gone
-                const freshElems = getActionElements(actionType);
-                const stillHasThisHref = freshElems.some(e => 
-                  (e.getAttribute('href') || '') === href
-                );
-                if (!stillHasThisHref) {
-                  console.log(`${LOG} ✅ Button with this href no longer found — invite sent!`);
-                  success = true;
-                } else {
-                  // Even if button is still there, the click DID work
-                  // LinkedIn 2025/2026 processes invite links on click
-                  console.log(`${LOG} ✅ Invite link was clicked — counting as sent (LinkedIn processes on click)`);
-                  success = true;
-                }
-              }
-
-              if (success) {
-                sent++;
-                sendProgress(sent, skipped, failed, totalLimit, `✅ Sent ${sent}/${totalLimit}`);
-                showBadge(`✅ Sent: ${sent}/${totalLimit} | Skip: ${skipped}`);
-              } else {
-                failed++;
-                sendProgress(sent, skipped, failed, totalLimit, '❌ Failed');
-              }
             } else {
-              // For <button> / [role="button"] elements, use modal flow
+              // For <button> / [role="button"] elements, use realClick + modal flow
+              realClick(el);
               const modalResult = await handleConnectModal(addNote, noteText);
               if (shouldStop) break;
 
@@ -821,45 +748,55 @@
     setTimeout(hideBadge, 30000);
   }
 
-  // Handle the custom invite page (if LinkedIn navigates to it)
+  // Handle the custom invite page (/preload/search-custom-invite/)
+  // This is called when we ARE on that page and need to click Send
   async function handleInvitePage() {
     console.log(`${LOG} On invite page: ${window.location.href}`);
+    showBadge('📨 Sending invite...');
 
-    // Look for Send / "Send without a note" on the page
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await sleep(500);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await sleep(600);
 
-      // Search for send buttons on the page
+      // First check for a modal (sometimes it shows a modal ON the invite page)
+      const modal = findModal();
+      if (modal) {
+        console.log(`${LOG} Modal found on invite page`);
+        const result = await handleConnectModal(false, '');
+        return result === true;
+      }
+
+      // Search all buttons on the page for Send variants
+      const allBtns = Array.from(document.querySelectorAll('button, [role="button"]'))
+        .filter(b => b.tagName !== 'A' && b.offsetParent !== null);
+
+      console.log(`${LOG} Invite page buttons (attempt ${attempt+1}):`,
+        allBtns.map(b => `"${(b.innerText||'').trim()}"`).join(', '));
+
       const matchers = [
         (t) => t === 'send without a note',
+        (t) => t.includes('send without'),
         (t) => t === 'send',
         (t) => t === 'send invitation',
-        (t) => t.includes('send without'),
-        (t) => t.includes('send') && !t.includes('add'),
+        (t) => t.includes('send') && !t.includes('add') && !t.includes('cancel'),
       ];
 
       for (const match of matchers) {
-        // Check buttons
-        for (const btn of document.querySelectorAll('button, [role="button"]')) {
-          if (btn.tagName === 'A') continue;
-          const t = (btn.innerText || '').trim().toLowerCase();
-          if (match(t)) {
-            console.log(`${LOG} ✅ Clicking on invite page: "${(btn.innerText || '').trim()}"`);
-            realClick(btn);
-            await sleep(1000);
+        for (const btn of allBtns) {
+          const t = (btn.innerText || btn.textContent || '').trim().toLowerCase();
+          const aria = (btn.getAttribute('aria-label') || '').trim().toLowerCase();
+          if (match(t) || match(aria)) {
+            console.log(`${LOG} ✅ Clicking on invite page: "${(btn.innerText||'').trim()}"`);
+            btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            await sleep(300);
+            btn.click();
+            await sleep(1200);
             return true;
           }
         }
       }
-
-      // Also check for a modal on this page
-      const modal = findModal();
-      if (modal) {
-        const result = await handleConnectModal(false, '');
-        return result === true;
-      }
     }
 
+    console.log(`${LOG} ❌ Could not find Send button on invite page`);
     return false;
   }
 
@@ -899,18 +836,60 @@
   // ═══════════════════════════════════════════════
 
   setTimeout(() => {
-    chrome.storage.local.get('_lacProgress', (data) => {
+    chrome.storage.local.get('_lacProgress', async (data) => {
       const p = data._lacProgress;
       if (!p) return;
-      if (Date.now() - (p.timestamp || 0) > 30000) return;
+      if (Date.now() - (p.timestamp || 0) > 60000) {
+        chrome.storage.local.remove('_lacProgress');
+        return;
+      }
 
-      console.log(`${LOG} ⏩ Auto-resuming! Sent so far: ${p.sent}`);
+      const url = window.location.href;
+      const isInvitePage = url.includes('search-custom-invite') || url.includes('preload/search-custom-invite');
+
+      // ── CASE 1: We're on the invite page — click Send, then go back ──
+      if (isInvitePage) {
+        console.log(`${LOG} ⏩ On invite page — clicking Send then returning`);
+        showBadge('📨 Sending invite...');
+        await sleep(2000); // let page load
+
+        const sent = await handleInvitePage();
+
+        // Update progress
+        const newSent = sent ? p.sent + 1 : p.sent;
+        const newFailed = sent ? p.failed : p.failed + 1;
+
+        console.log(`${LOG} Invite page result: ${sent ? '✅ Sent' : '❌ Failed'} — returning to search`);
+        showBadge(sent ? `✅ Sent: ${newSent} — going back...` : `❌ Failed — going back...`);
+
+        // Save updated progress and go back
+        chrome.storage.local.set({
+          _lacProgress: {
+            ...p,
+            sent: newSent,
+            failed: newFailed,
+            timestamp: Date.now(),
+          },
+        });
+
+        await sleep(1000);
+        if (p.returnUrl) {
+          window.location.href = p.returnUrl;
+        } else {
+          window.history.back();
+        }
+        return;
+      }
+
+      // ── CASE 2: We're back on the search page — resume the loop ──
+      console.log(`${LOG} ⏩ Auto-resuming on search page! Sent so far: ${p.sent}`);
       showBadge(`⏩ Resuming... (sent: ${p.sent})`);
       chrome.storage.local.remove('_lacProgress');
 
       const remaining = p.limit - p.sent;
       if (remaining <= 0) {
         showBadge(`✅ All done! Sent: ${p.sent}`);
+        sendDone(p.sent, p.skipped || 0, p.failed || 0);
         return;
       }
 
@@ -921,9 +900,9 @@
         addNote: p.addNote,
         noteText: p.noteText,
         _resumedSent: p.sent,
-        _resumedSkipped: p.skipped,
-        _resumedFailed: p.failed,
+        _resumedSkipped: p.skipped || 0,
+        _resumedFailed: p.failed || 0,
       });
     });
-  }, 4000);
+  }, 3000);
 })();
